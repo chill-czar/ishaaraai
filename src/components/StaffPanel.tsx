@@ -33,7 +33,7 @@ export interface StaffPanelProps {
   onModeChange: (mode: CounterMode) => void;
   onToggleCloudAudio: () => void;
   onDraftChange: (text: string) => void;
-  onSubmitText: (text?: string) => void;
+  onSubmitText: (text?: string, overrideMode?: CounterMode) => void;
   onToggleListening: () => void;
   onConfirmReply: () => void;
   onRejectReply: () => void;
@@ -269,7 +269,12 @@ export function StaffPanel({
               key={phrase.label}
               type="button"
               disabled={isSubmitting}
-              onClick={() => onSubmitText(phrase.text)}
+              onClick={() => {
+                if (phrase.mode && phrase.mode !== mode) {
+                  onModeChange(phrase.mode);
+                }
+                onSubmitText(phrase.text, phrase.mode);
+              }}
               className={`rounded-full border px-3 py-1 text-xs font-semibold transition-colors disabled:opacity-40 ${
                 phrase.mode && phrase.mode !== mode
                   ? "border-slate-200 bg-slate-50 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
@@ -314,9 +319,9 @@ export function StaffPanel({
                   </span>
                 </li>
               ))}
-              <div ref={logEndRef} />
             </ul>
           )}
+          <div ref={logEndRef} />
         </div>
       </div>
     </section>

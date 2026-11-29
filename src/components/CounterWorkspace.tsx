@@ -74,6 +74,10 @@ function buildReadbackPayload(record: OpdRecord): {
       tags.push({ icon: "fever", label: record.chiefComplaint });
     }
   }
+  if (record.painScaleOrDays) {
+    parts.push(`severity or days ${record.painScaleOrDays}`);
+    glossParts.push(record.painScaleOrDays);
+  }
   if (record.allergies.length > 0) {
     parts.push(`allergies ${record.allergies.join(", ")}`);
     glossParts.push("ALLERGY");
@@ -149,10 +153,29 @@ export function CounterWorkspace() {
   const confirmSeqRef = useRef(0);
 
   useEffect(() => {
-    if (state.phase !== "CONFIRMING_PATIENT_REPLY") {
+    if (state.phase !== "CONFIRMING_PATIENT_REPLY" || !state.pendingReply) {
+      confirmSeqRef.current += 1;
       setVoiceConfirmArmed(false);
+      return;
     }
-  }, [state.phase]);
+
+    const seq = ++confirmSeqRef.current;
+    let cancelled = false;
+    setVoiceConfirmArmed(false);
+
+    void speakText(
+      `Patient says: ${state.pendingReply.label}. Correct?`,
+      "en-IN",
+    ).then(() => {
+      if (!cancelled && confirmSeqRef.current === seq) {
+        setVoiceConfirmArmed(true);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [state.phase, state.pendingReply]);
 
   const handleReadback = useCallback(() => {
     stopSpeaking();
@@ -207,18 +230,20 @@ export function CounterWorkspace() {
       transcript?: string;
       audioBase64?: string;
       mimeType?: string;
+      mode?: CounterMode;
     }) => {
       setIsSubmitting(true);
       setApiError(null);
 
       try {
         const current = stateRef.current;
+        const { mode: overrideMode, ...restPayload } = payload;
         const res = await fetch("/api/voice-turn", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            ...payload,
-            mode: current.mode,
+            ...restPayload,
+            mode: overrideMode ?? current.mode,
             phase: current.phase,
             currentRecord: current.record,
           }),
@@ -286,21 +311,7 @@ export function CounterWorkspace() {
           : "Patient requested clarification.",
         "en-IN",
       );
-      return;
     }
-
-    const seq = ++confirmSeqRef.current;
-    setVoiceConfirmArmed(false);
-    void speakText(`Patient says: ${reply.label}. Correct?`, "en-IN").then(
-      () => {
-        if (
-          confirmSeqRef.current === seq &&
-          stateRef.current.phase === "CONFIRMING_PATIENT_REPLY"
-        ) {
-          setVoiceConfirmArmed(true);
-        }
-      },
-    );
   }, []);
 
   const signDetector = useSignDetector({
@@ -318,13 +329,21 @@ export function CounterWorkspace() {
     dispatch({ type: "SET_MODE", mode });
   }, []);
 
-  const handleToggleListening = useCallback(() => {
-    if (voiceInput.isListening) {
-      voiceInput.stopListening();
-    } else {
-      voiceInput.startListening();
-    }
-  }, [voiceInput]);
+  const handlePanelSubmit = useCallback(
+    (text?: string, overrideMode?: CounterMode) => {
+      if (text !== undefined) {
+        const clean = text.trim();
+        if (!clean) return;
+        if (overrideMode && overrideMode !== stateRef.current.mode) {
+          dispatch({ type: "SET_MODE", mode: overrideMode });
+        }
+        void submitVoiceTurn({ transcript: clean, mode: overrideMode });
+        return;
+      }
+      voiceInput.submitText();
+    },
+    [submitVoiceTurn, voiceInput],
+  );
 
   const handleConfirmReply = useCallback(() => {
     stopSpeaking();
@@ -446,8 +465,14 @@ export function CounterWorkspace() {
             onModeChange={handleModeChange}
             onToggleCloudAudio={() => setCloudAudioEnabled((prev) => !prev)}
             onDraftChange={voiceInput.setDraftText}
-            onSubmitText={voiceInput.submitText}
-            onToggleListening={handleToggleListening}
+            onSubmitText={handlePanelSubmit}
+            onToggleListening={() => {
+              if (voiceInput.isListening) {
+                voiceInput.stopListening();
+              } else {
+                voiceInput.startListening();
+              }
+            }}
             onConfirmReply={handleConfirmReply}
             onRejectReply={handleRejectReply}
           />
