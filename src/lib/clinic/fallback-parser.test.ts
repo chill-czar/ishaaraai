@@ -39,4 +39,23 @@ describe("Hinglish fallback parser & ISL gloss builder", () => {
     const res = parseVoiceTurnFallback("Read back instructions please", "pharmacy", "IDLE");
     expect(res.intent).toBe("trigger_readback");
   });
+
+  it("matches departments with word boundaries so 'patient' does not match 'ENT'", () => {
+    const pharmacyRes = parseVoiceTurnFallback("Patient Ramesh, Paracetamol 500mg", "pharmacy", "IDLE");
+    expect(pharmacyRes.formUpdates.patientName).toBe("Ramesh");
+    expect(pharmacyRes.formUpdates.medicine).toBe("Paracetamol 500mg");
+    expect(pharmacyRes.formUpdates.department).toBe("Pharmacy Counter");
+
+    const regRes = parseVoiceTurnFallback("Patient Ramesh, age 34, Room 4", "registration", "IDLE");
+    expect(regRes.formUpdates.department).toBeUndefined();
+
+    const entRes = parseVoiceTurnFallback("Patient Ramesh, ENT Room 2", "registration", "IDLE");
+    expect(entRes.formUpdates.department).toBe("ENT");
+  });
+
+  it("does not assign empty string patientName when age/umar/room immediately follows patient", () => {
+    const res = parseVoiceTurnFallback("Patient age 34", "registration", "IDLE");
+    expect(res.formUpdates.patientName).toBeUndefined();
+    expect(res.formUpdates.age).toBe("34");
+  });
 });

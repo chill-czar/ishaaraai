@@ -113,7 +113,8 @@ function extractFormUpdates(transcript: string, mode: CounterMode): Partial<OpdR
 
   const nameMatch = /(?:patient|name|naam)\s+(?:is\s+|hai\s+)?([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)/i.exec(transcript);
   if (nameMatch?.[1]) {
-    updates.patientName = nameMatch[1].replace(/\b(?:age|umar|room)\b.*$/i, "").trim();
+    const cleanedName = nameMatch[1].replace(/\b(?:age|umar|room)\b.*$/i, "").trim();
+    if (cleanedName) updates.patientName = cleanedName;
   }
 
   const ageMatch = /(?:age|umar)\s*(?:is\s*)?(\d{1,3})/i.exec(transcript);
@@ -132,7 +133,7 @@ function extractFormUpdates(transcript: string, mode: CounterMode): Partial<OpdR
     "Emergency",
   ];
   for (const dept of depts) {
-    if (transcript.toLowerCase().includes(dept.toLowerCase())) {
+    if (new RegExp(`\\b${dept}\\b`, "i").test(transcript)) {
       updates.department = dept;
       break;
     }
