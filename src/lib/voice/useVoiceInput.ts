@@ -85,6 +85,22 @@ export interface UseVoiceInputResult {
   error: string | null;
 }
 
+export interface VoiceCaptureControllerOptions {
+  getOnTranscript: () => (text: string) => void;
+  getOnAudioCaptured: () =>
+    ((audioBase64: string, mimeType: string) => void) | undefined;
+  onListeningChange: (listening: boolean) => void;
+  onDraftChange: (text: string) => void;
+  onError: (message: string | null) => void;
+  onFocusFallback: () => void;
+}
+
+export interface VoiceCaptureController {
+  start: () => void;
+  stop: (cancelPendingAndInflight?: boolean) => void;
+  dispose: () => void;
+}
+
 const PREFERRED_AUDIO_MIME_TYPES = [
   "audio/webm;codecs=opus",
   "audio/webm",
@@ -151,15 +167,62 @@ function formatSpeechRecognitionError(code: string): string {
   }
 }
 
-function isEditableElement(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) {
+export function extractBase64Payload(dataUrlOrBase64: string): string {
+  return dataUrlOrBase64.includes(",")
+    ? (dataUrlOrBase64.split(",")[1] ?? "")
+    : dataUrlOrBase64;
+}
+
+/**
+ * Returns true when Space push-to-talk must not hijack normal keyboard behavior
+ * (typing in inputs/editables or activating interactive controls such as buttons/links).
+ */
+export function shouldIgnoreSpaceShortcut(target: EventTarget | null): boolean {
+  if (!target || typeof target !== "object") {
     return false;
   }
-  if (target.isContentEditable) {
+
+  const el = target as {
+    isContentEditable?: unknown;
+    tagName?: unknown;
+    getAttribute?: (name: string) => string | null;
+    closest?: (selector: string) => unknown;
+  };
+
+  if (el.isContentEditable === true) {
     return true;
   }
-  const tag = target.tagName;
-  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+
+  const tag = typeof el.tagName === "string" ? el.tagName.toUpperCase() : "";
+  if (
+    tag === "INPUT" ||
+    tag === "TEXTAREA" ||
+    tag === "SELECT" ||
+    tag === "BUTTON" ||
+    tag === "A" ||
+    tag === "SUMMARY"
+  ) {
+    return true;
+  }
+
+  if (typeof el.getAttribute === "function") {
+    const role = el.getAttribute("role");
+    if (role?.toLowerCase() === "button") {
+      return true;
+    }
+  }
+
+  if (typeof el.closest === "function") {
+    if (
+      el.closest(
+        'button, a, summary, [role="button"], [contenteditable="true"]',
+      )
+    ) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 function stopMediaStream(stream: MediaStream | null): void {
@@ -171,10 +234,349 @@ function stopMediaStream(stream: MediaStream | null): void {
   }
 }
 
+interface ActiveRecognitionEntry {
+  instance: SpeechRecognitionInstance;
+  sessionId: number;
+  intentionalStop: boolean;
+}
+
+/**
+ * Creates a framework-agnostic voice capture controller coordinating:
+ * - MediaRecorder cloud STT capture (preferred when onAudioCaptured is provided)
+ * - Web Speech API SpeechRecognition (primary when onAudioCaptured is omitted, or fallback)
+ * - Safe session isolation across async getUserMedia() and graceful SpeechRecognition stop()
+ */
+export function createVoiceCaptureController(
+  opts: VoiceCaptureControllerOptions,
+): VoiceCaptureController {
+  let recognitionSessionId = 0;
+  let activeRecognition: ActiveRecognitionEntry | null = null;
+  let recordingSessionId = 0;
+  let pendingGetUserMediaSessionId: number | null = null;
+  let activeRecorder: MediaRecorder | null = null;
+  let activeStream: MediaStream | null = null;
+  let disposed = false;
+
+  const stop = (cancelPendingAndInflight = false): void => {
+    // Always invalidate pending getUserMedia() so stopListening() prevents late recorder.start().
+    pendingGetUserMediaSessionId = null;
+
+    if (activeRecognition) {
+      const entry = activeRecognition;
+      entry.intentionalStop = true;
+
+      if (cancelPendingAndInflight) {
+        recognitionSessionId += 1;
+        activeRecognition = null;
+        try {
+          entry.instance.abort();
+        } catch {
+          try {
+            entry.instance.stop();
+          } catch {
+            // Ignore abort/stop errors on already-ended recognition instances.
+          }
+        }
+      } else {
+        // Keep activeRecognition and recognitionSessionId alive until onend/onerror so
+        // the browser's flushed final onresult is still accepted.
+        try {
+          entry.instance.stop();
+        } catch {
+          try {
+            entry.instance.abort();
+          } catch {
+            // Ignore stop/abort errors on already-ended recognition instances.
+          }
+          if (activeRecognition === entry) {
+            activeRecognition = null;
+          }
+        }
+      }
+    } else if (cancelPendingAndInflight) {
+      recognitionSessionId += 1;
+    }
+
+    if (cancelPendingAndInflight) {
+      recordingSessionId += 1;
+    }
+
+    const recorder = activeRecorder;
+    if (recorder && recorder.state !== "inactive") {
+      try {
+        recorder.stop();
+      } catch {
+        stopMediaStream(activeStream);
+        activeStream = null;
+        activeRecorder = null;
+      }
+    } else {
+      stopMediaStream(activeStream);
+      activeStream = null;
+      activeRecorder = null;
+    }
+
+    if (!disposed) {
+      opts.onListeningChange(false);
+    }
+  };
+
+  const startSpeechRecognition = (): boolean => {
+    const SpeechCtor = getSpeechRecognitionConstructor();
+    if (!SpeechCtor) {
+      return false;
+    }
+
+    try {
+      const sessionId = ++recognitionSessionId;
+      const recognition = new SpeechCtor();
+      recognition.lang = "en-IN";
+      recognition.continuous = false;
+      recognition.interimResults = true;
+      recognition.maxAlternatives = 1;
+
+      let submittedInSession = false;
+      const entry: ActiveRecognitionEntry = {
+        instance: recognition,
+        sessionId,
+        intentionalStop: false,
+      };
+      activeRecognition = entry;
+
+      recognition.onstart = () => {
+        if (!disposed && recognitionSessionId === sessionId) {
+          opts.onListeningChange(true);
+        }
+      };
+
+      recognition.onresult = (event: SpeechRecognitionEventLike) => {
+        if (disposed || recognitionSessionId !== sessionId) {
+          return;
+        }
+
+        let finalTranscript = "";
+        let interimTranscript = "";
+
+        for (let i = 0; i < event.results.length; i += 1) {
+          const result = event.results[i] ?? event.results.item?.(i);
+          if (!result) {
+            continue;
+          }
+          const alt = result[0] ?? result.item?.(0);
+          if (!alt) {
+            continue;
+          }
+          if (result.isFinal) {
+            finalTranscript += alt.transcript;
+          } else {
+            interimTranscript += alt.transcript;
+          }
+        }
+
+        const finalTrimmed = finalTranscript.trim();
+        if (finalTrimmed.length > 0 && !submittedInSession) {
+          submittedInSession = true;
+          opts.onDraftChange("");
+          opts.getOnTranscript()(finalTrimmed);
+          return;
+        }
+
+        const combined = `${finalTranscript}${interimTranscript}`.trimStart();
+        if (combined.length > 0 && !submittedInSession) {
+          opts.onDraftChange(combined);
+        }
+      };
+
+      recognition.onerror = (event: SpeechRecognitionErrorEventLike) => {
+        if (recognitionSessionId !== sessionId) {
+          return;
+        }
+        if (activeRecognition === entry) {
+          activeRecognition = null;
+        }
+        if (disposed) {
+          return;
+        }
+        opts.onListeningChange(false);
+        if (entry.intentionalStop && event.error === "aborted") {
+          return;
+        }
+        opts.onError(formatSpeechRecognitionError(event.error));
+        opts.onFocusFallback();
+      };
+
+      recognition.onend = () => {
+        if (activeRecognition === entry) {
+          activeRecognition = null;
+        }
+        if (!disposed && recognitionSessionId === sessionId) {
+          opts.onListeningChange(false);
+        }
+      };
+
+      opts.onListeningChange(true);
+      recognition.start();
+      return true;
+    } catch (err) {
+      activeRecognition = null;
+      if (!disposed) {
+        opts.onListeningChange(false);
+        opts.onError(formatVoiceError(err));
+        opts.onFocusFallback();
+      }
+      return true;
+    }
+  };
+
+  const startMediaRecorder = async (
+    allowSpeechFallback: boolean,
+  ): Promise<void> => {
+    const sessionId = ++recordingSessionId;
+    pendingGetUserMediaSessionId = sessionId;
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const wasPendingCancelled = pendingGetUserMediaSessionId !== sessionId;
+      if (pendingGetUserMediaSessionId === sessionId) {
+        pendingGetUserMediaSessionId = null;
+      }
+
+      if (disposed || recordingSessionId !== sessionId || wasPendingCancelled) {
+        stopMediaStream(stream);
+        return;
+      }
+
+      activeStream = stream;
+      const mimeType = pickSupportedAudioMimeType();
+      const recorder = mimeType
+        ? new MediaRecorder(stream, { mimeType })
+        : new MediaRecorder(stream);
+      activeRecorder = recorder;
+
+      const chunks: Blob[] = [];
+      recorder.ondataavailable = (event: BlobEvent) => {
+        if (event.data.size > 0) {
+          chunks.push(event.data);
+        }
+      };
+
+      recorder.onerror = () => {
+        stopMediaStream(stream);
+        if (activeStream === stream) {
+          activeStream = null;
+        }
+        if (activeRecorder === recorder) {
+          activeRecorder = null;
+        }
+        if (disposed || recordingSessionId !== sessionId) {
+          return;
+        }
+        opts.onListeningChange(false);
+        opts.onError("Audio recording failed. Type or use Wispr Flow.");
+      };
+
+      recorder.onstop = () => {
+        stopMediaStream(stream);
+        if (activeStream === stream) {
+          activeStream = null;
+        }
+        if (activeRecorder === recorder) {
+          activeRecorder = null;
+        }
+
+        if (disposed || recordingSessionId !== sessionId) {
+          return;
+        }
+
+        opts.onListeningChange(false);
+
+        const resolvedMime =
+          recorder.mimeType.length > 0
+            ? recorder.mimeType
+            : (mimeType ?? "audio/webm");
+        const audioBlob = new Blob(chunks, { type: resolvedMime });
+        const onAudioCaptured = opts.getOnAudioCaptured();
+        if (audioBlob.size === 0 || !onAudioCaptured) {
+          return;
+        }
+
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          if (disposed || recordingSessionId !== sessionId) {
+            return;
+          }
+          const rawResult =
+            typeof reader.result === "string" ? reader.result : "";
+          const base64 = extractBase64Payload(rawResult);
+          if (base64.length > 0) {
+            opts.getOnAudioCaptured()?.(base64, resolvedMime);
+          }
+        };
+        reader.readAsDataURL(audioBlob);
+      };
+
+      recorder.start();
+      if (!disposed && recordingSessionId === sessionId) {
+        opts.onListeningChange(true);
+      }
+    } catch (err) {
+      if (pendingGetUserMediaSessionId === sessionId) {
+        pendingGetUserMediaSessionId = null;
+      }
+      if (disposed || recordingSessionId !== sessionId) {
+        return;
+      }
+
+      const isPermissionDenied =
+        err instanceof DOMException &&
+        (err.name === "NotAllowedError" ||
+          err.name === "PermissionDeniedError");
+
+      if (
+        allowSpeechFallback &&
+        !isPermissionDenied &&
+        startSpeechRecognition()
+      ) {
+        return;
+      }
+
+      opts.onListeningChange(false);
+      opts.onError(formatVoiceError(err));
+      opts.onFocusFallback();
+    }
+  };
+
+  const start = (): void => {
+    opts.onError(null);
+    stop(true);
+
+    if (opts.getOnAudioCaptured() && canRecordAudio()) {
+      void startMediaRecorder(true);
+      return;
+    }
+
+    if (startSpeechRecognition()) {
+      return;
+    }
+
+    opts.onError(
+      "Voice capture unavailable in this browser. Type or use Wispr Flow.",
+    );
+    opts.onFocusFallback();
+  };
+
+  const dispose = (): void => {
+    disposed = true;
+    stop(true);
+  };
+
+  return { start, stop, dispose };
+}
+
 /**
  * Unified voice-first input hook supporting:
- * 1. Browser SpeechRecognition / webkitSpeechRecognition (en-IN, interimResults)
- * 2. Optional MediaRecorder audio capture fallback when onAudioCaptured is provided
+ * 1. MediaRecorder audio capture when onAudioCaptured is provided
+ * 2. Browser SpeechRecognition / webkitSpeechRecognition (en-IN, interimResults)
  * 3. Auto-focused Wispr Flow-compatible inputRef with Enter submit and Space push-to-talk
  */
 export function useVoiceInput(
@@ -195,12 +597,6 @@ export function useVoiceInput(
   onTranscriptRef.current = onTranscript;
   onAudioCapturedRef.current = onAudioCaptured;
 
-  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
-  const intentionalStopRef = useRef(false);
-  const recorderRef = useRef<MediaRecorder | null>(null);
-  const mediaStreamRef = useRef<MediaStream | null>(null);
-  const recordingSessionRef = useRef(0);
-  const mountedRef = useRef(true);
   const spaceHoldActiveRef = useRef(false);
   const prevAutoListenRef = useRef(false);
 
@@ -209,254 +605,28 @@ export function useVoiceInput(
     setDraftTextState(text);
   }, []);
 
-  const stopActiveCapture = useCallback((cancelAudioUpload: boolean) => {
-    if (recognitionRef.current) {
-      intentionalStopRef.current = true;
-      const recognition = recognitionRef.current;
-      recognitionRef.current = null;
-      try {
-        recognition.stop();
-      } catch {
-        try {
-          recognition.abort();
-        } catch {
-          // Ignore stop/abort errors on already-ended recognition instances.
-        }
-      }
-    }
-
-    if (cancelAudioUpload) {
-      recordingSessionRef.current += 1;
-    }
-
-    const recorder = recorderRef.current;
-    if (recorder && recorder.state !== "inactive") {
-      try {
-        recorder.stop();
-      } catch {
-        stopMediaStream(mediaStreamRef.current);
-        mediaStreamRef.current = null;
-        recorderRef.current = null;
-      }
-    } else {
-      stopMediaStream(mediaStreamRef.current);
-      mediaStreamRef.current = null;
-      recorderRef.current = null;
-    }
-
-    if (mountedRef.current) {
-      setIsListening(false);
-    }
-  }, []);
-
-  const stopListening = useCallback(() => {
-    stopActiveCapture(false);
-  }, [stopActiveCapture]);
-
-  const startMediaRecorder = useCallback(async () => {
-    const sessionId = ++recordingSessionRef.current;
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      if (!mountedRef.current || recordingSessionRef.current !== sessionId) {
-        stopMediaStream(stream);
-        return;
-      }
-
-      mediaStreamRef.current = stream;
-      const mimeType = pickSupportedAudioMimeType();
-      const recorder = mimeType
-        ? new MediaRecorder(stream, { mimeType })
-        : new MediaRecorder(stream);
-      recorderRef.current = recorder;
-
-      const chunks: Blob[] = [];
-      recorder.ondataavailable = (event: BlobEvent) => {
-        if (event.data.size > 0) {
-          chunks.push(event.data);
-        }
-      };
-
-      recorder.onerror = () => {
-        stopMediaStream(stream);
-        if (mediaStreamRef.current === stream) {
-          mediaStreamRef.current = null;
-        }
-        if (recorderRef.current === recorder) {
-          recorderRef.current = null;
-        }
-        if (mountedRef.current) {
-          setIsListening(false);
-          setError("Audio recording failed. Type or use Wispr Flow.");
-        }
-      };
-
-      recorder.onstop = () => {
-        stopMediaStream(stream);
-        if (mediaStreamRef.current === stream) {
-          mediaStreamRef.current = null;
-        }
-        if (recorderRef.current === recorder) {
-          recorderRef.current = null;
-        }
-
-        if (mountedRef.current) {
-          setIsListening(false);
-        }
-
-        if (!mountedRef.current || recordingSessionRef.current !== sessionId) {
-          return;
-        }
-
-        const resolvedMime =
-          recorder.mimeType.length > 0
-            ? recorder.mimeType
-            : (mimeType ?? "audio/webm");
-        const audioBlob = new Blob(chunks, { type: resolvedMime });
-        if (audioBlob.size === 0 || !onAudioCapturedRef.current) {
-          return;
-        }
-
-        const reader = new FileReader();
-        reader.onloadend = () => {
-          if (
-            !mountedRef.current ||
-            recordingSessionRef.current !== sessionId
-          ) {
-            return;
-          }
-          const rawResult =
-            typeof reader.result === "string" ? reader.result : "";
-          const base64 = rawResult.includes(",")
-            ? (rawResult.split(",")[1] ?? "")
-            : rawResult;
-          if (base64.length > 0) {
-            onAudioCapturedRef.current?.(base64, resolvedMime);
-          }
-        };
-        reader.readAsDataURL(audioBlob);
-      };
-
-      recorder.start();
-      if (mountedRef.current && recordingSessionRef.current === sessionId) {
-        setIsListening(true);
-      }
-    } catch (err) {
-      if (mountedRef.current && recordingSessionRef.current === sessionId) {
-        setIsListening(false);
-        setError(formatVoiceError(err));
+  const controllerRef = useRef<VoiceCaptureController | null>(null);
+  const getController = useCallback((): VoiceCaptureController => {
+    controllerRef.current ??= createVoiceCaptureController({
+      getOnTranscript: () => onTranscriptRef.current,
+      getOnAudioCaptured: () => onAudioCapturedRef.current,
+      onListeningChange: setIsListening,
+      onDraftChange: setDraftText,
+      onError: setError,
+      onFocusFallback: () => {
         inputRef.current?.focus({ preventScroll: true });
-      }
-    }
-  }, []);
+      },
+    });
+    return controllerRef.current;
+  }, [setDraftText]);
 
   const startListening = useCallback(() => {
-    setError(null);
-    stopActiveCapture(true);
+    getController().start();
+  }, [getController]);
 
-    const SpeechCtor = getSpeechRecognitionConstructor();
-    if (SpeechCtor) {
-      try {
-        const recognition = new SpeechCtor();
-        recognition.lang = "en-IN";
-        recognition.continuous = false;
-        recognition.interimResults = true;
-        recognition.maxAlternatives = 1;
-
-        let submittedInSession = false;
-        intentionalStopRef.current = false;
-        recognitionRef.current = recognition;
-
-        recognition.onstart = () => {
-          if (mountedRef.current && recognitionRef.current === recognition) {
-            setIsListening(true);
-          }
-        };
-
-        recognition.onresult = (event: SpeechRecognitionEventLike) => {
-          if (!mountedRef.current || recognitionRef.current !== recognition) {
-            return;
-          }
-
-          let finalTranscript = "";
-          let interimTranscript = "";
-
-          for (let i = 0; i < event.results.length; i += 1) {
-            const result = event.results[i] ?? event.results.item?.(i);
-            if (!result) {
-              continue;
-            }
-            const alt = result[0] ?? result.item?.(0);
-            if (!alt) {
-              continue;
-            }
-            if (result.isFinal) {
-              finalTranscript += alt.transcript;
-            } else {
-              interimTranscript += alt.transcript;
-            }
-          }
-
-          const finalTrimmed = finalTranscript.trim();
-          if (finalTrimmed.length > 0 && !submittedInSession) {
-            submittedInSession = true;
-            setDraftText("");
-            onTranscriptRef.current(finalTrimmed);
-            return;
-          }
-
-          const combined = `${finalTranscript}${interimTranscript}`.trimStart();
-          if (combined.length > 0 && !submittedInSession) {
-            setDraftText(combined);
-          }
-        };
-
-        recognition.onerror = (event: SpeechRecognitionErrorEventLike) => {
-          if (recognitionRef.current === recognition) {
-            recognitionRef.current = null;
-          }
-          if (!mountedRef.current) {
-            return;
-          }
-          setIsListening(false);
-          if (intentionalStopRef.current && event.error === "aborted") {
-            return;
-          }
-          setError(formatSpeechRecognitionError(event.error));
-          inputRef.current?.focus({ preventScroll: true });
-        };
-
-        recognition.onend = () => {
-          if (recognitionRef.current === recognition) {
-            recognitionRef.current = null;
-          }
-          if (mountedRef.current) {
-            setIsListening(false);
-          }
-        };
-
-        setIsListening(true);
-        recognition.start();
-        return;
-      } catch (err) {
-        recognitionRef.current = null;
-        if (mountedRef.current) {
-          setIsListening(false);
-          setError(formatVoiceError(err));
-        }
-        return;
-      }
-    }
-
-    if (onAudioCapturedRef.current && canRecordAudio()) {
-      void startMediaRecorder();
-      return;
-    }
-
-    setError(
-      "Voice capture unavailable in this browser. Type or use Wispr Flow.",
-    );
-    inputRef.current?.focus({ preventScroll: true });
-  }, [setDraftText, startMediaRecorder, stopActiveCapture]);
+  const stopListening = useCallback(() => {
+    controllerRef.current?.stop(false);
+  }, []);
 
   const submitText = useCallback((overrideText?: string) => {
     const candidate = (overrideText ?? draftTextRef.current).trim();
@@ -470,17 +640,19 @@ export function useVoiceInput(
   }, []);
 
   useEffect(() => {
-    mountedRef.current = true;
     const supported = getSpeechRecognitionConstructor() !== null;
     setSupportsSpeechApi(supported);
     setSpeechApiChecked(true);
     inputRef.current?.focus({ preventScroll: true });
 
+    const controller = getController();
     return () => {
-      mountedRef.current = false;
-      stopActiveCapture(true);
+      controller.dispose();
+      if (controllerRef.current === controller) {
+        controllerRef.current = null;
+      }
     };
-  }, [stopActiveCapture]);
+  }, [getController]);
 
   useEffect(() => {
     if (!speechApiChecked) {
@@ -524,7 +696,7 @@ export function useVoiceInput(
         event.ctrlKey ||
         event.metaKey ||
         event.altKey ||
-        isEditableElement(event.target)
+        shouldIgnoreSpaceShortcut(event.target)
       ) {
         return;
       }
@@ -541,11 +713,21 @@ export function useVoiceInput(
       stopListening();
     };
 
+    const handleWindowBlur = () => {
+      if (!spaceHoldActiveRef.current) {
+        return;
+      }
+      spaceHoldActiveRef.current = false;
+      stopListening();
+    };
+
     window.addEventListener("keydown", handleWindowKeyDown);
     window.addEventListener("keyup", handleWindowKeyUp);
+    window.addEventListener("blur", handleWindowBlur);
     return () => {
       window.removeEventListener("keydown", handleWindowKeyDown);
       window.removeEventListener("keyup", handleWindowKeyUp);
+      window.removeEventListener("blur", handleWindowBlur);
     };
   }, [startListening, stopListening, submitText]);
 
