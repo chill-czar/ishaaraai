@@ -130,6 +130,20 @@ describe("createAvatarPlayer 2D canvas fallback", () => {
     expect(children).toHaveLength(0);
   });
 
+  it("uses crisp 2D renderer directly when renderMode is '2d'", () => {
+    const { container, children, rafCallbacks, ctx2dMock } = setupDomHarness({ has2d: true });
+
+    const player = createAvatarPlayer(container, { showGloss: true, avatar: 1, renderMode: "2d" });
+    expect(children.map((c) => c.tagName)).toEqual(["CANVAS", "DIV"]);
+    player.load([{ gloss: "FEVER", start: 0.1, duration: 0.8 }]);
+    player.tick(0.3);
+    rafCallbacks[0]!(performance.now() + 20);
+
+    expect(ctx2dMock.fillRect).toHaveBeenCalled();
+    expect(children[1]?.textContent).toBe("FEVER");
+    player.destroy();
+  });
+
   it("removes both canvas and label when both WebGL2 and 2D contexts fail", () => {
     const { container, children } = setupDomHarness({ has2d: false });
 

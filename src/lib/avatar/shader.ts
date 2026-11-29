@@ -116,12 +116,12 @@ vec3 pal6(float t,vec3 a,vec3 b,vec3 c,vec3 d,vec3 e,vec3 f){
   x=mix(x,e,smoothstep(.6,.8,t)); return mix(x,f,smoothstep(.76,1.,t)); }
 vec3 palA(float t){
   return uAv<.5?pal6(t,vec3(.93,.92,.92),vec3(.97,.86,.8),vec3(.95,.68,.59),vec3(.87,.71,.74),vec3(.79,.73,.83),vec3(.96,.94,.95))  // deco: milky peach -> coral -> grey-lilac
-    :uAv<1.5?pal6(t,vec3(.86,.9,.97),vec3(.98,.93,.93),vec3(.97,.8,.83),vec3(.88,.82,.94),vec3(.78,.85,.96),vec3(.97,.97,1.))      // hanfu: sky sleeve, porcelain, lilac, pale-blue tips
+    :uAv<1.5?pal6(t,vec3(.13,.42,.48),vec3(.96,.8,.74),vec3(.95,.73,.66),vec3(.93,.74,.68),vec3(.9,.7,.64),vec3(.96,.82,.77))       // sara: teal clinical sleeve -> warm natural skin
     :pal6(t,vec3(.58,.08,.2),vec3(.84,.59,.47),vec3(.78,.47,.39),vec3(.75,.51,.42),vec3(.7,.45,.38),vec3(.76,.44,.38));          // hijabi: crimson sleeve, warm skin
 }
 vec3 palB(float t){   // thumb
-  vec3 a=uAv<.5?vec3(.95,.68,.59):uAv<1.5?vec3(.97,.82,.85):vec3(.78,.47,.39), b=uAv<.5?vec3(.97,.81,.74):uAv<1.5?vec3(.9,.86,.96):vec3(.8,.54,.45),
-       c=uAv<.5?vec3(.97,.93,.91):uAv<1.5?vec3(.97,.97,1.):vec3(.76,.45,.39);
+  vec3 a=uAv<.5?vec3(.95,.68,.59):uAv<1.5?vec3(.94,.72,.65):vec3(.78,.47,.39), b=uAv<.5?vec3(.97,.81,.74):uAv<1.5?vec3(.96,.78,.72):vec3(.8,.54,.45),
+       c=uAv<.5?vec3(.97,.93,.91):uAv<1.5?vec3(.97,.84,.79):vec3(.76,.45,.39);
   return mix(mix(a,b,smoothstep(.45,.75,t)),c,smoothstep(.75,1.,t));
 }
 vec3 matColor(vec3 p){
@@ -270,55 +270,56 @@ vec3 face(vec2 p,vec3 col){
   return min(col,1.);
 }
 
-// avatar 2 (user ref: serene figure in a hanfu): misty pastel backdrop, high dark bun + hairpin, ribbon drifting
-// from the bun, porcelain skin, closed eyes, rosebud lips, thin stick earrings, crossed collar, translucent drapes
+// avatar 2 (Sara — clinical studio contrast): deep slate-teal backdrop, warm skin, open blinking eyes, crisp hands
 vec3 face2(vec2 p,vec3 col){
-  float n=hash12(floor(gl_FragCoord.xy)), sm=uExpr.x, ax=abs(p.x);
-  col=mix(vec3(.94,.85,.89),vec3(.82,.88,.96),smoothstep(-30.,22.,p.y));                       // mist: pink low -> blue high
-  col=mix(col,vec3(.97,.96,.98),.45*exp(-p.y*p.y/260.));
-  float ry=13.-p.y, rw=.35+.07*ry;                                                              // ribbon, behind the figure
-  col=mix(col,vec3(.82,.78,.92),spray(.55*(1.-smoothstep(rw-.3,rw+.3,abs(p.x-2.5-.32*ry-3.2*sin(ry*.17))))*smoothstep(-18.,-4.,p.y)*step(p.y,13.),n));
-  // neck, sloped shoulders, wide drape: white -> lilac robe with blue / lilac / pink translucent panels
+  float sm=uExpr.x, ax=abs(p.x);
+  col=mix(vec3(.07,.12,.18),vec3(.13,.24,.32),smoothstep(-28.,22.,p.y));                       // calm clinical slate -> teal
+  col+=vec3(.06,.13,.16)*exp(-dot(p-vec2(0,2.),p-vec2(0,2.))/320.);                            // subtle studio key glow
+  // neck, sloped shoulders, clinical teal coat + white inner collar
   float s=max(-12.5-p.y,0.), nw=2.3+.05*max(-6.-p.y,0.), bw=nw+12.*(1.-exp(-s*.32))+.6*s;
-  float body=p.y>-2.?0.:(1.-smoothstep(-.3,.3+.06*s,ax-bw))*smoothstep(-42.,-26.,p.y), u=p.x+.22*(p.y+13.);
-  vec3 robe=mix(vec3(.96,.96,.98),vec3(.86,.87,.95),clamp(smoothstep(-13.,-32.,p.y)+.3*smoothstep(4.,16.,ax),0.,1.));
-  robe=mix(robe,vec3(.66,.77,.93),.45*smoothstep(1.,3.,u)*(1.-smoothstep(8.,10.,u)));
-  robe=mix(robe,vec3(.8,.74,.92),.4*smoothstep(-10.,-8.,u)*(1.-smoothstep(-2.,0.,u)));
-  robe=mix(robe,vec3(.96,.8,.86),.38*smoothstep(9.,11.,u)*(1.-smoothstep(16.,19.,u)));
-  robe=mix(robe,vec3(1),.35*(1.-smoothstep(0.,.3,abs(u-3.)))+.25*(1.-smoothstep(0.,.3,abs(u+8.5))));   // fold highlights
+  float body=p.y>-2.?0.:(1.-smoothstep(-.2,.2+.04*s,ax-bw))*smoothstep(-42.,-26.,p.y), u=p.x+.22*(p.y+13.);
+  vec3 robe=mix(vec3(.12,.38,.44),vec3(.08,.26,.33),clamp(smoothstep(-13.,-32.,p.y)+.3*smoothstep(4.,16.,ax),0.,1.));
+  robe=mix(robe,vec3(.18,.48,.54),.35*smoothstep(1.,3.,u)*(1.-smoothstep(8.,10.,u)));
+  robe=mix(robe,vec3(.24,.56,.62),.2*(1.-smoothstep(0.,.3,abs(u-3.))));                        // crisp fold highlights
   float vd=(p.y+18.5-2.9*ax)/3.07, cl=step(p.y,-10.5);                                          // vd > 0 above the V-neck
-  vec3 neck=mix(vec3(.98,.93,.93),vec3(.87,.8,.89),.65*smoothstep(-15.,-10.,p.y));             // chin shades the neck
+  vec3 neck=mix(vec3(.96,.82,.77),vec3(.82,.64,.60),.65*smoothstep(-15.,-10.,p.y));             // chin shades the neck
   vec3 bc=mix(robe,neck,step(0.,vd)*(1.-smoothstep(nw-.1,nw+.1,ax)));
-  bc=mix(bc,vec3(.72,.83,.94),cl*step(vd,0.)*(1.-smoothstep(.75,.85,-vd)));                    // pale blue lapels
-  bc=mix(bc,vec3(.99),cl*(1.-smoothstep(.08,.14,abs(vd))));                                    // white inner collar
+  bc=mix(bc,vec3(.2,.54,.58),cl*step(vd,0.)*(1.-smoothstep(.75,.85,-vd)));                     // crisp teal lapels
+  bc=mix(bc,vec3(.96,.98,.99),cl*(1.-smoothstep(.08,.14,abs(vd))));                            // clean white inner collar
   col=mix(col,bc,body);
   vec2 ea=vec2(ax,p.y)-vec2(7.,.4);                                                            // ears
-  col=mix(col,vec3(.93,.84,.88),1.-smoothstep(-.05,.1,(length(ea/vec2(.85,1.7))-1.)*.85));
+  col=mix(col,vec3(.91,.74,.69),1.-smoothstep(-.05,.1,(length(ea/vec2(.85,1.7))-1.)*.85));
   vec2 q=p-vec2(0,1), h=q; h.x*=mix(1.,1.32,smoothstep(2.,-10.,h.y));
-  float eg=(length(h/vec2(7.3,10.6))-1.)*7.3, hd=1.-smoothstep(-.1,.1,eg);
-  col=mix(col,mix(vec3(.99,.94,.93),vec3(.9,.81,.87),.55*smoothstep(1.5,7.,p.x)),hd);         // porcelain skin, shade on the right
+  float eg=(length(h/vec2(7.3,10.6))-1.)*7.3, hd=1.-smoothstep(-.08,.08,eg);
+  col=mix(col,mix(vec3(.97,.85,.80),vec3(.86,.69,.64),.5*smoothstep(1.5,7.,p.x)),hd);          // warm skin with subtle shading
   float fv=hd*max(1.-smoothstep(.97,1.03,length((p-vec2(0,1.4))/vec2(6.,5.6))),1.-smoothstep(.2,.8,p.y));   // face below the hairline
-  float hs=smax(smin((length((p-vec2(0,1.9))/vec2(7.55,10.2))-1.)*7.55,length(p-vec2(.3,13.6))-3.8,1.2),1.6-p.y+.3*(ax-6.),.8);   // hair + bun, tapering behind the ears
-  vec3 hair=mix(vec3(.2,.22,.28),vec3(.47,.49,.57),.8*exp(-dot(p-vec2(-2.5,10.),p-vec2(-2.5,10.))/14.)+.6*exp(-dot(p-vec2(-1.,15.),p-vec2(-1.,15.))/3.));
-  col=mix(col,hair,(1.-smoothstep(-.12,.15,hs))*(1.-fv));
-  col=mix(col,vec3(.9,.92,.96),ink(line2(p,vec2(-3.6,15.6),vec2(4.6,12.2)),.06));               // hairpin through the bun
+  float hs=smax(smin((length((p-vec2(0,1.9))/vec2(7.55,10.2))-1.)*7.55,length(p-vec2(.3,13.6))-3.8,1.2),1.6-p.y+.3*(ax-6.),.8);   // hair + bun
+  vec3 hair=mix(vec3(.13,.15,.20),vec3(.32,.36,.44),.8*exp(-dot(p-vec2(-2.5,10.),p-vec2(-2.5,10.))/14.)+.55*exp(-dot(p-vec2(-1.,15.),p-vec2(-1.,15.))/3.));
+  col=mix(col,hair,(1.-smoothstep(-.08,.1,hs))*(1.-fv));
+  col=mix(col,vec3(.88,.93,.96),ink(line2(p,vec2(-3.6,15.6),vec2(4.6,12.2)),.05));              // hairpin through the bun
   for(int i=0;i<2;i++){ float sx=i==0?-1.:1.; vec2 m=vec2(p.x*sx,p.y)-vec2(3.,1.1);
-    vec2 es=(m-vec2(0,.5))/vec2(1.6,.7); col=mix(col,vec3(.96,.8,.85),.35*fv*exp(-dot(es,es)*2.));
-    vec2 ck=(m-vec2(.6,-2.4))/vec2(1.5,1.); col=mix(col,vec3(.98,.76,.8),(.28+.15*sm)*fv*exp(-dot(ck,ck)*1.6));
-    float d=min(curve(m,vec2(0),1.35,.14),min(cap2(m,vec2(1.05,.17),vec2(1.45,-.25),.025,.008),cap2(m,vec2(.7,.08),vec2(.95,-.32),.02,.006)));
-    col=mix(col,vec3(.28,.25,.32),.85*ink(d,.02+.035*smoothstep(-1.3,1.3,m.x)));             // closed eyes + outer lashes
-    vec2 b=m-vec2(.1,2.6);
-    col=mix(col,vec3(.42,.38,.44),.55*ink(curve(b,vec2(0),1.6,-.09),.02+.03*smoothstep(1.6,-1.,b.x)));
+    vec2 ck=(m-vec2(.6,-2.4))/vec2(1.5,1.); col=mix(col,vec3(.95,.68,.68),(.24+.12*sm)*fv*exp(-dot(ck,ck)*1.6));
+    // open almond eyes with blink (uExpr.y)
+    float ex=m.x/1.3, ew=max(1.-ex*ex,0.), yl=-.26*ew+.05*m.x+.05*sm*ew, yu=mix(yl,.46*ew+.08*m.x,uExpr.y);
+    float shade=smoothstep(.24,0.,yu-m.y), id=length(m);
+    vec3 ec=mix(vec3(.98,.97,.97),vec3(.82,.84,.88),.45*shade);
+    ec=mix(ec,mix(vec3(.24,.15,.12),vec3(.46,.31,.24),smoothstep(.3,-.4,m.y))*mix(1.,.7,shade),1.-smoothstep(.45,.5,id));
+    ec=mix(ec,vec3(.08,.05,.05),1.-smoothstep(.18,.22,id));
+    ec=mix(ec,vec3(1),1.-smoothstep(.06,.09,length(m-vec2(-.15,.15))));
+    col=mix(col,ec,step(abs(ex),1.)*smoothstep(0.,.04,min(yu-m.y,m.y-yl)));
+    float d=min(abs(ex)<1.?abs(m.y-yu):1e5,cap2(m,vec2(1.25,yu+.02),vec2(1.75,.42*uExpr.y+.08),.05,.01));
+    col=mix(col,vec3(.16,.13,.18),.9*ink(d,.025+.04*smoothstep(-1.3,1.3,m.x)));
+    vec2 b=m-vec2(.1,2.6+.2*sm);
+    col=mix(col,vec3(.25,.21,.26),.75*ink(curve(b,vec2(0),1.6,-.1),.02+.03*smoothstep(1.6,-1.,b.x)));
   }
-  col=mix(col,vec3(.86,.75,.82),.18*exp(-(p.x-.7)*(p.x-.7)/.15)*smoothstep(1.,-.5,p.y)*smoothstep(-3.,-1.5,p.y));
-  col=mix(col,vec3(.8,.62,.68),.5*ink(curve(p,vec2(0,-2.9),.45,.4),.02));                      // nose
-  float u2=ax/1.05, lift=(.08+.12*sm)*u2*u2;                                                    // rosebud lips
-  float up=-5.2+.3*(1.-u2*u2)+.06*exp(-(u2-.35)*(u2-.35)/.03)-.07*exp(-u2*u2/.02)+lift, lo=-5.75+.5*u2*u2+lift;
-  col=mix(col,p.y>-5.3+lift?vec3(.9,.58,.64):vec3(.95,.69,.73),.9*step(u2,1.)*smoothstep(0.,.06,min(up-p.y,p.y-lo)));
-  col=mix(col,vec3(.72,.42,.5),.55*ink(curve(p,vec2(0,-5.3),1.05,(.08+.12*sm)/1.1),.015));
-  vec2 e=vec2(ax,p.y)-vec2(7.,0);                                                               // thin stick earrings
-  float ed=min(line2(e,vec2(0,-1.2),vec2(0,-4.6)),length(e-vec2(0,-4.9))-.22);
-  col=mix(col,vec3(.6,.62,.72),ink(ed,.07)); col=mix(col,vec3(.93,.94,.98),ink(ed,.03));
+  col=mix(col,vec3(.82,.64,.62),.18*exp(-(p.x-.7)*(p.x-.7)/.15)*smoothstep(1.,-.5,p.y)*smoothstep(-3.,-1.5,p.y));
+  col=mix(col,vec3(.74,.52,.50),.55*ink(curve(p,vec2(0,-2.9),.45,.4),.02));                     // nose
+  float u2=ax/1.35, lift=(.16+.14*sm)*u2*u2;                                                   // clear warm smile
+  float up=-5.2+.32*(1.-u2*u2)+.06*exp(-(u2-.35)*(u2-.35)/.03)-.07*exp(-u2*u2/.02)+lift, lo=-5.78+.52*u2*u2+lift;
+  col=mix(col,p.y>-5.3+lift?vec3(.84,.42,.46):vec3(.92,.55,.58),.92*step(u2,1.)*smoothstep(0.,.05,min(up-p.y,p.y-lo)));
+  col=mix(col,vec3(.58,.24,.30),.6*ink(curve(p,vec2(0,-5.3),1.35,(.16+.14*sm)/1.35),.016));
+  vec2 e=vec2(ax,p.y)-vec2(7.,0);                                                              // pearl stud earrings
+  col=mix(col,vec3(.94,.96,.99),1.-smoothstep(-.03,.05,length(e-vec2(0,-1.1))-.36));
   return col;
 }
 // avatar 3 (user ref: crimson glitter hijab): grey-blue backdrop with a dark corner and a light beam, hard diagonal
@@ -391,12 +392,12 @@ void main(){
     if(d<.0015*t){hit=true;break;}
     pd=d; t+=d*.9; if(t>130.)break;
   }
-  // soft airbrushed silhouette: feather by closest angular approach
-  float a=hit?1.:1.-smoothstep(.0013,.0034,md);
+  // crisp anti-aliased silhouette
+  float a=hit?1.:1.-smoothstep(.0012,.0021,md);
   if(a>0.){ vec3 sp=ro+rd*(hit?t:mt); col=mix(col,shade(sp,rd),a*armFade(sp)); }
-  float af=hit?1.-smoothstep(.0013,.0034,fd):0.;    // same feather where a nearer finger overlaps a farther one
+  float af=hit?1.-smoothstep(.0012,.0021,fd):0.;    // same feather where a nearer finger overlaps a farther one
   if(af>0.){ vec3 sp=ro+rd*ft; col=mix(col,shade(sp,rd),af*armFade(sp)); }
 
-  col+=(hash12(gl_FragCoord.xy+fract(uTime*7.)*917.)-.5)*.055;  // film grain
+  col+=(hash12(gl_FragCoord.xy+fract(uTime*7.)*917.)-.5)*.008;  // ultra-subtle anti-banding dither
   O=vec4(col,1);
 }`;

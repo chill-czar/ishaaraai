@@ -54,6 +54,8 @@ export interface AvatarPlayerOptions {
   showGloss?: boolean;
   /** Which painted avatar to draw: an index into `AVATARS`. Optional; defaults to Sara. */
   avatar?: number;
+  /** Renderer mode: "auto" uses HiDPI WebGL2 with 2D fallback; "2d" forces the crisp vector 2D renderer. */
+  renderMode?: "auto" | "2d";
 }
 
 const N = HN * 2;
@@ -128,25 +130,25 @@ const PALETTES_2D: Record<number, AvatarPalette2D> = {
     accent: "#edd194",
   },
   1: {
-    bgTop: "#d1e0f5",
-    bgBottom: "#efd9e3",
-    aura: "rgba(255, 252, 255, 0.55)",
-    clothLight: "#f5f5fa",
-    clothDark: "#cdd4eb",
-    collar: "#b8d4f0",
-    skinLight: "#fceee9",
-    skinMid: "#f0d4dc",
-    skinShadow: "#d9c2d4",
-    hair: "#333847",
-    hairHighlight: "#6c7388",
-    lip: "#e58d99",
-    eye: "#3d3747",
-    blush: "rgba(247, 178, 191, 0.36)",
-    sleeve: "rgba(219, 230, 247, 0.25)",
-    handBase: "#faeae8",
-    handTip: "#cfe0f5",
-    handStroke: "rgba(92, 98, 128, 0.28)",
-    accent: "#e6ebf5",
+    bgTop: "#132937",
+    bgBottom: "#0c1824",
+    aura: "rgba(45, 212, 191, 0.20)",
+    clothLight: "#1e6573",
+    clothDark: "#12424d",
+    collar: "#f1f5f9",
+    skinLight: "#f7d7cd",
+    skinMid: "#eab8ab",
+    skinShadow: "#c99286",
+    hair: "#212633",
+    hairHighlight: "#4a536b",
+    lip: "#d96872",
+    eye: "#22181c",
+    blush: "rgba(240, 145, 145, 0.24)",
+    sleeve: "rgba(30, 101, 115, 0.28)",
+    handBase: "#f5ccc0",
+    handTip: "#f8dcd3",
+    handStroke: "rgba(95, 48, 42, 0.36)",
+    accent: "#cbd5e1",
   },
   2: {
     bgTop: "#3d4959",
@@ -619,11 +621,12 @@ export function createAvatarPlayer(container: HTMLElement, opts: AvatarPlayerOpt
   container.append(canvas);
   const label = opts.showGloss ? document.createElement("div") : null;
   if (label) {
-    label.style.cssText = "position:absolute;left:0;right:0;bottom:8px;text-align:center;font:600 13px/1.4 system-ui,sans-serif;letter-spacing:.08em";
+    label.style.cssText =
+      "position:absolute;left:50%;bottom:10px;transform:translateX(-50%);padding:2px 10px;border-radius:999px;background:rgba(15,23,42,0.72);color:#f8fafc;text-align:center;font:600 12px/1.4 system-ui,sans-serif;letter-spacing:.08em;pointer-events:none;white-space:nowrap";
     container.append(label);
   }
 
-  const gl = canvas.getContext("webgl2", { antialias: false, alpha: false });
+  const gl = opts.renderMode === "2d" ? null : canvas.getContext("webgl2", { antialias: true, alpha: false });
   const ctx2d = gl ? null : canvas.getContext("2d");
   const fail = (msg: string) => {
     canvas.remove();
@@ -704,14 +707,18 @@ export function createAvatarPlayer(container: HTMLElement, opts: AvatarPlayerOpt
   let life = 1; // idle sway + camera drift; fades out while paused so the hands hold still
   let rate = 1;
   let sim = 0;
-  let scale = 0.85;
+  let scale = 1;
   let visible = true;
   let destroyed = false;
   let shownGloss: string | undefined;
 
+  const getDpr = () =>
+    typeof window !== "undefined" ? Math.min(Math.max(window.devicePixelRatio || 1, 1), 2) : 1;
+
   const resize = () => {
-    canvas.width = Math.max(1, Math.round(canvas.clientWidth * scale));
-    canvas.height = Math.max(1, Math.round(canvas.clientHeight * scale));
+    const dpr = getDpr();
+    canvas.width = Math.max(1, Math.round(canvas.clientWidth * dpr * scale));
+    canvas.height = Math.max(1, Math.round(canvas.clientHeight * dpr * scale));
     gl?.viewport(0, 0, canvas.width, canvas.height);
   };
   const ro = new ResizeObserver(resize);
@@ -738,12 +745,12 @@ export function createAvatarPlayer(container: HTMLElement, opts: AvatarPlayerOpt
     const dt = Math.min((now - last) / 1000, 0.05);
     last = now;
     if (!visible || document.hidden || dt <= 0) return;
-    // adapt render scale to hold ~60 fps
+    // adapt render scale gently while keeping edges sharp
     ema = ema * 0.95 + dt * 1000 * 0.05;
     if (++frames % 90 === 0) {
-      const s = ema > 24 ? scale * 0.88 : ema < 13 && scale < 1 ? scale * 1.06 : scale;
+      const s = ema > 28 ? scale * 0.9 : ema < 14 && scale < 1 ? scale * 1.05 : scale;
       if (s !== scale) {
-        scale = Math.max(0.35, Math.min(1, s));
+        scale = Math.max(0.78, Math.min(1, s));
         resize();
       }
     }
@@ -849,7 +856,11 @@ export function createAvatarPlayer(container: HTMLElement, opts: AvatarPlayerOpt
 
     if (label) {
       const g = tl.glossAt(clock);
-      if (g !== shownGloss) label.textContent = (shownGloss = g) ?? "";
+      if (g !== shownGloss) {
+        shownGloss = g;
+        label.textContent = g ?? "";
+      }
+      label.style.opacity = shownGloss ? "1" : "0";
     }
   }
 

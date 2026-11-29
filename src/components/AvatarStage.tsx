@@ -109,6 +109,7 @@ export function AvatarStage({
   onFinished,
 }: AvatarStageProps) {
   const [selectedAvatar, setSelectedAvatar] = useState<number>(DEFAULT_AVATAR);
+  const [renderMode, setRenderMode] = useState<"auto" | "2d">("auto");
   const [replayCount, setReplayCount] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
 
@@ -127,6 +128,7 @@ export function AvatarStage({
     const player = createAvatarPlayer(container, {
       showGloss: true,
       avatar: selectedAvatar,
+      renderMode,
     });
     playerRef.current = player;
     player.load(activeGlossRef.current);
@@ -137,7 +139,7 @@ export function AvatarStage({
         playerRef.current = null;
       }
     };
-  }, [selectedAvatar]);
+  }, [selectedAvatar, renderMode]);
 
   useEffect(() => {
     const player = playerRef.current;
@@ -183,7 +185,7 @@ export function AvatarStage({
     return () => {
       cancelAnimationFrame(rafId);
     };
-  }, [activeGloss, playbackId, replayCount, selectedAvatar]);
+  }, [activeGloss, playbackId, replayCount, selectedAvatar, renderMode]);
 
   const glossSummary = activeGloss.map((token) => token.gloss).join(" | ");
 
@@ -231,6 +233,28 @@ export function AvatarStage({
             ))}
           </div>
 
+          <div
+            role="group"
+            aria-label="Select renderer mode"
+            className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5"
+          >
+            {(["auto", "2d"] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => setRenderMode(mode)}
+                aria-pressed={renderMode === mode}
+                className={`rounded-md px-2 py-1 text-xs font-semibold transition-colors ${
+                  renderMode === mode
+                    ? "bg-slate-800 text-white shadow-xs"
+                    : "text-slate-600 hover:bg-slate-200/70 hover:text-slate-900"
+                }`}
+              >
+                {mode === "auto" ? "3D" : "2D"}
+              </button>
+            ))}
+          </div>
+
           <button
             type="button"
             onClick={() => setReplayCount((c) => c + 1)}
@@ -243,7 +267,7 @@ export function AvatarStage({
         </div>
       </div>
 
-      <div className="relative h-64 w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-900 sm:h-72">
+      <div className="relative h-72 w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-900 sm:h-80">
         <div
           ref={containerRef}
           className="relative h-full w-full text-white"
