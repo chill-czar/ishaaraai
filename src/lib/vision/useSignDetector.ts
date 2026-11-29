@@ -243,6 +243,9 @@ export function useSignDetector(options: UseSignDetectorOptions): UseSignDetecto
         landmarker = createdLandmarker;
         setStatus("ready");
 
+        let cachedCtx: CanvasRenderingContext2D | null = null;
+        let cachedDrawer: InstanceType<typeof vision.DrawingUtils> | null = null;
+
         const renderLoop = () => {
           if (cancelled) return;
 
@@ -268,14 +271,17 @@ export function useSignDetector(options: UseSignDetectorOptions): UseSignDetecto
                 if (canvas) {
                   const ctx = canvas.getContext("2d");
                   if (ctx) {
+                    if (ctx !== cachedCtx || !cachedDrawer) {
+                      cachedCtx = ctx;
+                      cachedDrawer = new vision.DrawingUtils(ctx);
+                    }
                     ctx.clearRect(0, 0, canvas.width, canvas.height);
-                    const drawer = new vision.DrawingUtils(ctx);
                     for (const hand of detection.landmarks) {
-                      drawer.drawConnectors(hand, vision.HandLandmarker.HAND_CONNECTIONS, {
+                      cachedDrawer.drawConnectors(hand, vision.HandLandmarker.HAND_CONNECTIONS, {
                         color: "#38bdf8",
                         lineWidth: 2,
                       });
-                      drawer.drawLandmarks(hand, {
+                      cachedDrawer.drawLandmarks(hand, {
                         color: "#f8fafc",
                         radius: 3,
                       });

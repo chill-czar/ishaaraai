@@ -303,4 +303,71 @@ describe("POST /api/voice-turn", () => {
     expect(json.source).toBe("local-fallback");
     expect(json.formUpdates.patientName).toBe("Anita Sharma");
   });
+
+  it("strips data:audio/webm;codecs=opus;base64, prefix cleanly and sets fetch timeout signals", async () => {
+    process.env.GEMINI_API_KEY = "test-gemini-key";
+    const rawBase64 = Buffer.from("opus-audio-bytes").toString("base64");
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            candidates: [{ content: { parts: [{ text: "Paani ke saath lena" }] } }],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      text: JSON.stringify({
+                        formUpdates: { instructions: "Take with water" },
+                        islGlossWords: ["WATER", "MEDICINE"],
+                        captionEn: "Take with water.",
+                        captionHi: "Paani ke saath lena.",
+                        visualTags: [{ icon: "water", label: "Water" }],
+                        intent: "utterance",
+                      }),
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const req = new Request("http://localhost:3000/api/voice-turn", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        audioBase64: `data:audio/webm;codecs=opus;base64,${rawBase64}`,
+        mimeType: "audio/webm;codecs=opus",
+        mode: "pharmacy",
+        phase: "IDLE",
+        currentRecord: EMPTY_OPD_RECORD,
+      }),
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(200);
+    const firstInit = fetchMock.mock.calls[0]?.[1] as RequestInit;
+    const secondInit = fetchMock.mock.calls[1]?.[1] as RequestInit;
+    expect(firstInit.signal).toBeInstanceOf(AbortSignal);
+    expect(secondInit.signal).toBeInstanceOf(AbortSignal);
+
+    const sttBody = JSON.parse(
+      typeof firstInit.body === "string" ? firstInit.body : "",
+    ) as {
+      contents: Array<{ parts: Array<{ inlineData?: { data: string } }> }>;
+    };
+    expect(sttBody.contents[0]?.parts[1]?.inlineData?.data).toBe(rawBase64);
+  });
 });

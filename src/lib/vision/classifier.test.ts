@@ -144,7 +144,7 @@ describe("clinic hand sign classifier", () => {
     expect(res.reply?.field).toBe("allergies");
   });
 
-  it("detects HELP when open five-finger hand is supported by second hand below", () => {
+  it("detects HELP when open five-finger hand is supported by second hand below regardless of hand order", () => {
     const top = makeBaseHand().map((p) => ({ ...p, y: p.y - 0.18 }));
     top[4] = { x: 0.30, y: 0.47, z: 0 };
     top[8] = { x: 0.40, y: 0.28, z: 0 };
@@ -157,6 +157,12 @@ describe("clinic hand sign classifier", () => {
     expect(res.label).toBe("HELP");
     expect(res.confidence).toBeGreaterThanOrEqual(0.78);
     expect(res.reply?.field).toBe("chiefComplaint");
+
+    // Reversed MediaPipe landmark order: (lowerSupportHand, upperOpenHand)
+    const reversedRes = classifyHandLandmarks(support, top);
+    expect(reversedRes.label).toBe("HELP");
+    expect(reversedRes.confidence).toBeGreaterThanOrEqual(0.78);
+    expect(reversedRes.reply?.field).toBe("chiefComplaint");
   });
 
   it("detects WATER when three fingers (W) are raised in upper zone", () => {

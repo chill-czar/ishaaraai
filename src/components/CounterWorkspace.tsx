@@ -298,6 +298,12 @@ export function CounterWorkspace() {
 
   const handlePatientReply = useCallback((reply: PendingPatientReply) => {
     const currentPhase = stateRef.current.phase;
+    if (
+      currentPhase === "CONFIRMING_PATIENT_REPLY" &&
+      reply.source === "camera"
+    ) {
+      return;
+    }
     dispatch({ type: "PATIENT_REPLIED", reply });
 
     if (

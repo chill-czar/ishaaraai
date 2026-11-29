@@ -95,6 +95,7 @@ export function counterReducer(state: CounterState, event: CounterEvent): Counte
         captionEn: event.captionEn,
         captionHi: event.captionHi,
         visualTags: event.visualTags,
+        pendingReply: null,
         log: appendLog(state.log, "staff", event.transcript),
       };
     case "AVATAR_FINISHED":
@@ -152,6 +153,7 @@ export function counterReducer(state: CounterState, event: CounterEvent): Counte
         captionEn: event.captionEn,
         captionHi: event.captionHi,
         visualTags: event.visualTags,
+        pendingReply: null,
         log: appendLog(state.log, "system", `Readback: ${event.captionEn}`),
       };
     case "RESET":

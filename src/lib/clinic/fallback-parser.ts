@@ -108,12 +108,45 @@ function detectIntent(transcript: string, phase: CounterPhase): VoiceIntent {
   return "utterance";
 }
 
+const NON_NAME_WORDS = new Set([
+  "patient",
+  "name",
+  "naam",
+  "kya",
+  "hai",
+  "kaun",
+  "what",
+  "is",
+  "your",
+  "aapka",
+  "batao",
+  "bataiye",
+  "batayein",
+  "please",
+  "ji",
+  "ko",
+  "ke",
+  "ka",
+  "ki",
+  "mein",
+  "se",
+  "room",
+  "age",
+  "umar",
+  "takleef",
+]);
+
 function extractFormUpdates(transcript: string, mode: CounterMode): Partial<OpdRecord> {
   const updates: Partial<OpdRecord> = {};
 
-  const nameMatch = /(?:patient|name|naam)\s+(?:is\s+|hai\s+)?([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)/i.exec(transcript);
+  const nameMatch = /(?:patient|name|naam)\s+(?:is\s+|hai\s+)?([A-Za-z]+(?:\s+[A-Za-z]+)?)/i.exec(transcript);
   if (nameMatch?.[1]) {
-    const cleanedName = nameMatch[1].replace(/\b(?:age|umar|room)\b.*$/i, "").trim();
+    const validWords: string[] = [];
+    for (const word of nameMatch[1].trim().split(/\s+/)) {
+      if (NON_NAME_WORDS.has(word.toLowerCase())) break;
+      validWords.push(word);
+    }
+    const cleanedName = validWords.join(" ").trim();
     if (cleanedName) updates.patientName = cleanedName;
   }
 
@@ -173,6 +206,8 @@ function extractVisualTags(transcript: string, updates: Partial<OpdRecord>): Vis
   if (updates.room) tags.push({ icon: "room", label: `Room ${updates.room}` });
   if (/\b(dard|pain)\b/.test(lower)) tags.push({ icon: "pain", label: "Pain Check" });
   if (/\b(bukhar|fever)\b/.test(lower)) tags.push({ icon: "fever", label: "Fever Check" });
+  if (/\ballerg(?:y|ies)\b/.test(lower)) tags.push({ icon: "allergy", label: "Allergy Check" });
+  if (/\b(water|paani)\b/.test(lower)) tags.push({ icon: "water", label: "Water" });
   return tags;
 }
 

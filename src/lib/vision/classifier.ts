@@ -282,9 +282,13 @@ export function classifyHandLandmarks(
   }
 
   // 3. HELP: open 5-finger palm supported by second hand below, or mid-zone wide open palm
-  const hasLowerSupportHand =
-    f2 !== null && f2.wrist.y > f.wrist.y + 0.05;
-  if (f.extendedCount === 4 && (f.thumbOut || f.thumbUp) && hasLowerSupportHand) {
+  const isTwoHandHelp = (upper: HandFeatures, lower: HandFeatures | null): boolean =>
+    lower !== null &&
+    upper.extendedCount === 4 &&
+    (upper.thumbOut || upper.thumbUp) &&
+    lower.wrist.y > upper.wrist.y + 0.05;
+  const twoHandHelp = isTwoHandHelp(f, f2) || (f2 !== null && isTwoHandHelp(f2, f));
+  if (twoHandHelp) {
     scores.HELP = 0.87;
   } else if (
     f.extendedCount === 4 &&
@@ -351,7 +355,7 @@ export function classifyHandLandmarks(
     f.extendedCount === 4 &&
     (f.thumbOut || f.thumbUp) &&
     f.wristY >= 0.50 &&
-    !hasLowerSupportHand &&
+    !twoHandHelp &&
     !(f.wideSpread && f.wristY <= 0.72)
   ) {
     scores.COUNT_5 = 0.85;

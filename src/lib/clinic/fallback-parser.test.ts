@@ -58,4 +58,66 @@ describe("Hinglish fallback parser & ISL gloss builder", () => {
     expect(res.formUpdates.patientName).toBeUndefined();
     expect(res.formUpdates.age).toBe("34");
   });
+
+  it("rejects Hinglish question and filler words from patientName while keeping real names", () => {
+    const questionRes = parseVoiceTurnFallback(
+      "Aapka naam kya hai? Kya takleef hai?",
+      "registration",
+      "IDLE",
+    );
+    expect(questionRes.formUpdates.patientName).toBeUndefined();
+
+    const fillerRes = parseVoiceTurnFallback(
+      "Patient naam bataiye please ji",
+      "registration",
+      "IDLE",
+    );
+    expect(fillerRes.formUpdates.patientName).toBeUndefined();
+
+    const myNameRes = parseVoiceTurnFallback(
+      "My name is Priya Nair",
+      "registration",
+      "IDLE",
+    );
+    expect(myNameRes.formUpdates.patientName).toBe("Priya Nair");
+
+    const anitaRes = parseVoiceTurnFallback(
+      "Patient Anita Sharma, age 28, ENT Room 2",
+      "registration",
+      "IDLE",
+    );
+    expect(anitaRes.formUpdates.patientName).toBe("Anita Sharma");
+  });
+
+  it("emits allergy and water visual tags when allergy or water/paani appear", () => {
+    const allergyRes = parseVoiceTurnFallback(
+      "Koi dawai se allergy hai?",
+      "registration",
+      "IDLE",
+    );
+    expect(allergyRes.visualTags).toContainEqual({
+      icon: "allergy",
+      label: "Allergy Check",
+    });
+
+    const waterEnRes = parseVoiceTurnFallback(
+      "Drink plenty of water",
+      "pharmacy",
+      "IDLE",
+    );
+    expect(waterEnRes.visualTags).toContainEqual({
+      icon: "water",
+      label: "Water",
+    });
+
+    const waterHiRes = parseVoiceTurnFallback(
+      "Dawai paani ke saath lena",
+      "pharmacy",
+      "IDLE",
+    );
+    expect(waterHiRes.visualTags).toContainEqual({
+      icon: "water",
+      label: "Water",
+    });
+  });
 });

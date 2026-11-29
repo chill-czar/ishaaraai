@@ -121,4 +121,44 @@ describe("counterReducer state machine", () => {
     expect(reset.phase).toBe("IDLE");
     expect(reset.record.allergies).toEqual([]);
   });
+
+  it("clears stale pendingReply on STAFF_TURN_RESOLVED and START_READBACK so CANCEL_LISTENING cannot resurrect it", () => {
+    const withPending = counterReducer(INITIAL_COUNTER_STATE, {
+      type: "PATIENT_REPLIED",
+      reply: { label: "Fever", field: "chiefComplaint", value: "Fever", source: "camera" },
+    });
+    expect(withPending.pendingReply).not.toBeNull();
+
+    const afterStaffTurn = counterReducer(withPending, {
+      type: "STAFF_TURN_RESOLVED",
+      transcript: "Room 4 mein jaaiye",
+      captionEn: "Go to Room 4",
+      captionHi: "कमरा 4 में जाएं",
+      islGloss: [{ gloss: "ROOM", start: 0.2, duration: 0.75 }],
+      visualTags: [{ icon: "room", label: "Room 4" }],
+      formUpdates: { room: "4" },
+    });
+    expect(afterStaffTurn.pendingReply).toBeNull();
+
+    const afterCancelFromStaffTurn = counterReducer(
+      counterReducer(afterStaffTurn, { type: "START_LISTENING" }),
+      { type: "CANCEL_LISTENING" },
+    );
+    expect(afterCancelFromStaffTurn.phase).toBe("IDLE");
+
+    const afterReadback = counterReducer(withPending, {
+      type: "START_READBACK",
+      captionEn: "Please confirm",
+      captionHi: "कृपया पुष्टि करें",
+      islGloss: [{ gloss: "CHECK", start: 0.2, duration: 0.75 }],
+      visualTags: [],
+    });
+    expect(afterReadback.pendingReply).toBeNull();
+
+    const afterCancelFromReadback = counterReducer(
+      counterReducer(afterReadback, { type: "START_LISTENING" }),
+      { type: "CANCEL_LISTENING" },
+    );
+    expect(afterCancelFromReadback.phase).toBe("IDLE");
+  });
 });

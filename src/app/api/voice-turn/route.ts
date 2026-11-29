@@ -36,7 +36,7 @@ function nonEmpty(value: string | undefined): string | undefined {
 }
 
 function stripBase64DataPrefix(raw: string): string {
-  return raw.replace(/^data:[^;]+;base64,/, "").trim();
+  return raw.replace(/^data:[^,]+;base64,/i, "").trim();
 }
 
 function getFileExtension(mimeType: string): string {
@@ -78,6 +78,7 @@ function buildNluPrompt(
     "You are an Indian hospital OPD / Pharmacy desk NLU assistant for Deaf patient communication.",
     `Counter mode: ${mode}`,
     `Current conversation phase: ${phase}`,
+    'Intent rule: return "confirm_yes" or "confirm_no" ONLY when Current conversation phase is "CONFIRMING_PATIENT_REPLY"; otherwise return "trigger_readback" (for read-back / repeat-slip requests) or "utterance".',
     `Current OPD record: ${JSON.stringify(currentRecord)}`,
     `Known ISL hospital sign words: ${knownSigns}`,
     "Return ONLY valid JSON matching this exact shape:",
@@ -159,6 +160,7 @@ async function transcribeWithGroq(
     method: "POST",
     headers: { Authorization: `Bearer ${apiKey}` },
     body: form,
+    signal: AbortSignal.timeout(10_000),
   });
   if (!res.ok) {
     throw new Error(`Groq STT failed with status ${res.status}`);
@@ -179,6 +181,7 @@ async function transcribeWithGemini(
   const res = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
+    signal: AbortSignal.timeout(10_000),
     body: JSON.stringify({
       contents: [
         {
@@ -223,6 +226,7 @@ async function runGroqNlu(
       "Content-Type": "application/json",
       Authorization: `Bearer ${apiKey}`,
     },
+    signal: AbortSignal.timeout(10_000),
     body: JSON.stringify({
       model: "llama-3.3-70b-versatile",
       temperature: 0,
@@ -263,6 +267,7 @@ async function runGeminiNlu(
   const res = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
+    signal: AbortSignal.timeout(10_000),
     body: JSON.stringify({
       generationConfig: {
         responseMimeType: "application/json",

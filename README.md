@@ -1,29 +1,45 @@
-# Create T3 App
+# Ishaara AI
 
-This is a [T3 Stack](https://create.t3.gg/) project bootstrapped with `create-t3-app`.
+Voice-first hospital OPD registration and pharmacy counter assistant for Deaf patient communication.
 
-## What's next? How do I make an app with this?
+Staff speak or dictate in English, Hindi, or Hinglish; **Ishaara AI** extracts structured OPD slip fields, translates instructions into Indian Sign Language (ISL) glosses rendered by a real-time procedural signing avatar (WebGL2 with an animated 2D canvas fallback), and captures patient sign replies via MediaPipe webcam detection or quick-tap cards.
 
-We try to keep this project as simple as possible, so you can start with just the scaffolding we set up for you, and add additional things later when they become necessary.
+## Local Setup
 
-If you are not familiar with the different technologies used in this project, please refer to the respective docs. If you still are in the wind, please join our [Discord](https://t3.gg/discord) and ask for help.
+1. Install dependencies:
 
-- [Next.js](https://nextjs.org)
-- [NextAuth.js](https://next-auth.js.org)
-- [Prisma](https://prisma.io)
-- [Drizzle](https://orm.drizzle.team)
-- [Tailwind CSS](https://tailwindcss.com)
-- [tRPC](https://trpc.io)
+   ```bash
+   pnpm install
+   ```
 
-## Learn More
+2. (Optional) Configure cloud STT/NLU keys in `.env.local`:
 
-To learn more about the [T3 Stack](https://create.t3.gg/), take a look at the following resources:
+   ```bash
+   # Optional — if omitted, the app runs locally using browser speech/text input
+   # and the built-in Hinglish fallback parser.
+   GROQ_API_KEY=your_groq_api_key
+   GEMINI_API_KEY=your_gemini_api_key
+   ```
 
-- [Documentation](https://create.t3.gg/)
-- [Learn the T3 Stack](https://create.t3.gg/en/faq#what-learning-resources-are-currently-available) — Check out these awesome tutorials
+3. Start the development server:
 
-You can check out the [create-t3-app GitHub repository](https://github.com/t3-oss/create-t3-app) — your feedback and contributions are welcome!
+   ```bash
+   pnpm dev
+   ```
 
-## How do I deploy this?
+   Open [http://localhost:3000](http://localhost:3000).
 
-Follow our deployment guides for [Vercel](https://create.t3.gg/en/deployment/vercel), [Netlify](https://create.t3.gg/en/deployment/netlify) and [Docker](https://create.t3.gg/en/deployment/docker) for more information.
+## Running Tests & Checks
+
+```bash
+pnpm test              # Vitest unit & route tests
+pnpm exec tsc --noEmit # TypeScript typecheck
+pnpm lint              # ESLint
+pnpm build             # Production Next.js build
+```
+
+## Voice Input & Wispr Flow Compatibility
+
+- **Browser Speech / Local Fallback:** Works out of the box without API keys using the Web Speech API (when supported by the browser) or typed/dictated text paired with the local Hinglish parser.
+- **Cloud Audio Mode:** When `GROQ_API_KEY` or `GEMINI_API_KEY` is set in `.env.local`, enabling Cloud Audio in the staff console records audio and transcribes + parses it via `/api/voice-turn`.
+- **Wispr Flow Compatible:** The staff transcript field is a standard focusable text input that automatically receives focus if browser speech capture is unavailable, allowing **Wispr Flow** (or any OS-level dictation tool) to dictate directly into the input box and submit with `Enter`.
