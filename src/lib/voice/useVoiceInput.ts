@@ -433,10 +433,12 @@ export function createVoiceCaptureController(
   ): Promise<void> => {
     const sessionId = ++recordingSessionId;
     pendingGetUserMediaSessionId = sessionId;
+    let awaitingGetUserMedia = true;
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const wasPendingCancelled = pendingGetUserMediaSessionId !== sessionId;
+      awaitingGetUserMedia = false;
       if (pendingGetUserMediaSessionId === sessionId) {
         pendingGetUserMediaSessionId = null;
       }
@@ -520,10 +522,16 @@ export function createVoiceCaptureController(
         opts.onListeningChange(true);
       }
     } catch (err) {
+      const wasCancelledWhilePending =
+        awaitingGetUserMedia && pendingGetUserMediaSessionId !== sessionId;
       if (pendingGetUserMediaSessionId === sessionId) {
         pendingGetUserMediaSessionId = null;
       }
-      if (disposed || recordingSessionId !== sessionId) {
+      if (
+        disposed ||
+        recordingSessionId !== sessionId ||
+        wasCancelledWhilePending
+      ) {
         return;
       }
 

@@ -336,6 +336,42 @@ describe("useVoiceInput helpers and capture controller", () => {
       expect(MockMediaRecorder.instances).toHaveLength(0);
     });
 
+    it("ignores pending getUserMedia() rejection after stop(false) without fallback or error", async () => {
+      let rejectStream: ((err: unknown) => void) | null = null;
+      const getUserMedia = vi.fn(
+        () =>
+          new Promise<MediaStream>((_resolve, reject) => {
+            rejectStream = reject;
+          }),
+      );
+
+      vi.stubGlobal("window", {
+        SpeechRecognition: MockSpeechRecognition,
+      });
+      vi.stubGlobal("navigator", {
+        mediaDevices: { getUserMedia },
+      });
+      vi.stubGlobal("MediaRecorder", MockMediaRecorder);
+
+      const { controller, errors, onFocusFallback } = makeControllerHarness({
+        getOnAudioCaptured: () => vi.fn(),
+      });
+
+      controller.start();
+      expect(getUserMedia).toHaveBeenCalledTimes(1);
+
+      // Space released before getUserMedia rejects
+      controller.stop(false);
+
+      rejectStream!(new Error("Aborted after release"));
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(MockSpeechRecognition.instances).toHaveLength(0);
+      expect(errors).toEqual([null]);
+      expect(onFocusFallback).not.toHaveBeenCalled();
+    });
+
     it("falls back to SpeechRecognition when MediaRecorder setup fails with non-permission error", async () => {
       const getUserMedia = vi.fn(async () => {
         throw new Error("Audio device busy");
